@@ -76,6 +76,30 @@ Restoring closes any open menu, then changes only what differs from the view:
 
 Views only restore on the map they were saved on. A soldier's models must be loaded by the map, which happens for every soldier the map's team can be, so a view's soldier restores wherever its map plays the same soldier types: a mod or build that changes them can't wear soldiers saved before. Gametypes that don't let you spawn mid-round, like Search & Destroy, can't restore playing views until the next round.
 
+## Changing your soldier
+
+While playing, you can change your soldier's body, head and helmet:
+
+- `/openScriptMenu shot body:next` puts on the next body, and `body:prev` the one before. `head` and `helmet` work the same way.
+- `/openScriptMenu shot head:3` picks a head by number, and `head:boon` the first head whose name contains `boon`.
+- `/openScriptMenu shot head` prints your head and the numbered list to choose from. Likewise `body` and `helmet`.
+- `/openScriptMenu shot helmet:none` takes your helmet off.
+- `/openScriptMenu shot soldier:random` lets the game pick a soldier again, and `soldier` prints your body, head and helmet.
+
+Each one works as a bind. For example, to flip through looks on the keypad:
+
+```
+/bind KP_7 "openScriptMenu shot body:next"
+/bind KP_8 "openScriptMenu shot head:next"
+/bind KP_9 "openScriptMenu shot helmet:next"
+```
+
+The host can also type these as `/set shot head next` and so on.
+
+The choices are every body, head and helmet the game dresses your team in on this map, mixed however you like. A soldier can only wear models the map loaded, and this way the mod only offers those, including with mods that bring their own soldiers. The lists are sorted by name, so the numbers stay the same each time the map loads.
+
+Your soldier stays the same when you respawn, until you change team. Saving a view records it like the rest of your state. A view named `body`, `head`, `helmet` or `soldier` can't be restored, since those names run these commands.
+
 ## The views file
 
 Views are saved in `scriptdata/shotmod.cfg` in the game folder in use: `main`, or the mod folder. One view per line:
