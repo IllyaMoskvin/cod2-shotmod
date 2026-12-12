@@ -9,13 +9,14 @@
 //
 // A view holds where you are and where you look, whether you're a spectator or playing, and
 // whether the HUD is drawn (cg_draw2D). If playing, it also holds your team, class, held weapon,
-// stance and whether you aim down the sights. Restoring changes only what differs, so the same shot
-// can be restaged quickly. Several players can each restore their own view to stage a shot together.
+// stance, whether you aim down the sights, and your character's body, head and helmet. Restoring
+// changes only what differs, so the same shot can be restaged quickly. Several players can each
+// restore their own view to stage a shot together.
 //
 // Views live in scriptdata/shotmod.cfg, one per line:
-//   name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud
-// Lines without hud leave the HUD alone, and lines with just name,map,state,x,y,z,pitch,yaw,roll
-// only restore where you are and where you look.
+//   name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud,body,head,helmet
+// Lines without hud leave the HUD alone, lines without body,head,helmet keep the character, and
+// lines with just name,map,state,x,y,z,pitch,yaw,roll only restore where you are and where you look.
 // It's a CSV file named .cfg: with sv_pure 1, the game only reads loose .cfg and .menu files.
 // Saving appends a line; restoring uses the last line with that name.
 
@@ -115,10 +116,19 @@ saveView(name)
 		stance = self currentStance();
 		if(self playerADS() > 0.5)
 			ads = 1;
+		character = self currentCharacter();
+	}
+	else
+	{
+		character = [];
+		character["body"] = "none";
+		character["head"] = "none";
+		character["helmet"] = "none";
 	}
 	hud = self queryHUD();
 	line = name + "," + getCvar("mapname") + "," + self.sessionstate + "," + team + "," + class + "," + weapon + "," + stance + "," + ads
-		+ "," + o[0] + "," + o[1] + "," + o[2] + "," + a[0] + "," + a[1] + "," + a[2] + "," + hud;
+		+ "," + o[0] + "," + o[1] + "," + o[2] + "," + a[0] + "," + a[1] + "," + a[2] + "," + hud
+		+ "," + character["body"] + "," + character["head"] + "," + character["helmet"];
 
 	// A new file starts with a header row
 	f = openfile("shotmod.cfg", "read");
@@ -126,7 +136,7 @@ saveView(name)
 	{
 		f = openfile("shotmod.cfg", "write");
 		if(f != -1)
-			fprintln(f, "name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud");
+			fprintln(f, "name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud,body,head,helmet");
 	}
 	else
 	{
@@ -176,6 +186,12 @@ readView(name)
 				if(hud == "0" || hud == "1")
 					view["hud"] = hud;
 			}
+			if(count >= 18 && fgetarg(f, 15) != "none" && fgetarg(f, 15) != "")
+			{
+				view["body"] = fgetarg(f, 15);
+				view["head"] = fgetarg(f, 16);
+				view["helmet"] = fgetarg(f, 17);
+			}
 		}
 		else
 			first = 3;
@@ -224,6 +240,8 @@ restoreView(name)
 		self iprintln("shot: couldn't spawn as " + view["team"] + " with " + view["class"]);
 		return;
 	}
+	if(isDefined(view["body"]))
+		self changeCharacter(view["body"], view["head"], view["helmet"]);
 	self setOrigin(view["origin"]);
 	self setPlayerAngles(view["angles"]);
 
@@ -262,6 +280,47 @@ joinAs(team, class)
 		wait 0.05;
 	logPrint("shot: " + self.name + " joined " + self.pers["team"] + " as " + self.sessionstate + "\n");
 	return self.sessionstate == "playing";
+}
+
+currentCharacter()
+{
+	// The gametypes build a soldier from a body model, then attach a head and usually a helmet.
+	character = [];
+	character["body"] = self.model;
+	character["head"] = "none";
+	character["helmet"] = "none";
+	if(self getAttachSize() > 0)
+		character["head"] = self getAttachModelName(0);
+	if(self getAttachSize() > 1)
+		character["helmet"] = self getAttachModelName(1);
+	return character;
+}
+
+changeCharacter(body, head, helmet)
+{
+	// The models must be precached, which the map's own soldier types do for every variant of the team
+	// it plays as. Views only restore on their own map, in their own team, so this holds unless the
+	// game's or mod's soldier types changed since saving.
+	current = self currentCharacter();
+	if(current["body"] == body && current["head"] == head && current["helmet"] == helmet)
+		return;
+	// Helmet first, so the head stays the first attachment while it's detached.
+	count = self getAttachSize();
+	if(count > 2)
+		count = 2;
+	for(i = count - 1; i >= 0; i--)
+		self detach(self getAttachModelName(i), self getAttachTagName(i));
+	self setModel(body);
+	if(head != "none")
+		self attach(head, "", true);
+	self.hatModel = undefined;
+	if(helmet != "none")
+	{
+		self.hatModel = helmet;
+		self attach(helmet, "", true);
+	}
+	// The gametypes respawn players with this saved model until they change team.
+	self.pers["savedmodel"] = maps\mp\_utility::saveModel();
 }
 
 currentStance()

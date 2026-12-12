@@ -2,7 +2,7 @@
 
 A small mod for Call of Duty 2 multiplayer (PC, v1.3) that saves your exact view and state for a screenshot, and puts them back later, so you can take the same shot again: after changing a setting, in another build of the game, or on another day.
 
-A view holds where you are and where you look, whether you're a spectator or playing, and whether the HUD is shown. If you're playing, it also holds your team, class, the weapon in your hands, your stance, and whether you're aiming down the sights. Every player saves and restores their own views, so several players can stage a shot together.
+A view holds where you are and where you look, whether you're a spectator or playing, and whether the HUD is shown. If you're playing, it also holds your team, class, the weapon in your hands, your stance, whether you're aiming down the sights, and your soldier's body, head and helmet. Every player saves and restores their own views, so several players can stage a shot together.
 
 No game files are included. The installer reads the one game script it patches from your own copy of the game.
 
@@ -72,23 +72,23 @@ Restoring closes any open menu, then changes only what differs from the view:
 
 - The HUD is shown or hidden as it was.
 - A spectator view puts you there as a spectator, floating with no weapon in view.
-- A playing view switches your team and class if they differ, through the game's own team and class menus, so the game spawns you as usual. You're then moved into place, given the weapon you held, and put in the saved stance and aim.
+- A playing view switches your team and class if they differ, through the game's own team and class menus, so the game spawns you as usual. You're then moved into place, given the weapon you held, dressed as the soldier you were, and put in the saved stance and aim. You keep that soldier when you respawn, until you change team.
 
-Views only restore on the map they were saved on. Gametypes that don't let you spawn mid-round, like Search & Destroy, can't restore playing views until the next round.
+Views only restore on the map they were saved on. A soldier's models must be loaded by the map, which happens for every soldier the map's team can be, so a view's soldier restores wherever its map plays the same soldier types: a mod or build that changes them can't wear soldiers saved before. Gametypes that don't let you spawn mid-round, like Search & Destroy, can't restore playing views until the next round.
 
 ## The views file
 
 Views are saved in `scriptdata/shotmod.cfg` in the game folder in use: `main`, or the mod folder. One view per line:
 
 ```
-name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud
-jeep,mp_toujane,spectator,spectator,none,none,stand,0,1767.6,213.915,48.6523,34.7882,104.837,0,0
-crouchads,mp_toujane,playing,allies,m1garand_mp,m1garand_mp,crouch,1,254.735,1385.79,-5.60219,-2.19177,1.14258,0,0
+name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud,body,head,helmet
+jeep,mp_toujane,spectator,spectator,none,none,stand,0,1767.6,213.915,48.6523,34.7882,104.837,0,0,none,none,none
+crouchads,mp_toujane,playing,allies,m1garand_mp,m1garand_mp,crouch,1,254.735,1385.79,-5.60219,-2.19177,1.14258,0,0,xmodel/playerbody_british_africa02,xmodel/head_british_boon,xmodel/helmet_british_afrca
 ```
 
 It's a CSV file with a `.cfg` name: with `sv_pure 1`, the game only lets scripts read unpacked `.cfg` and `.menu` files. Lines the mod writes end with a comma, which is harmless.
 
-Saving a name again adds a new line, and restoring uses the last one. The file is plain text: edit it, or copy it between installs and mod folders to take the same shots in each. A view without `hud` leaves the HUD alone. A line with just `name,map,state,x,y,z,pitch,yaw,roll` only restores where you are and where you look.
+Saving a name again adds a new line, and restoring uses the last one. The file is plain text: edit it, or copy it between installs and mod folders to take the same shots in each. A view without `hud` leaves the HUD alone, and one without `body,head,helmet` keeps the soldier the game picked for you. A `head` or `helmet` of `none` means the soldier has none. A line with just `name,map,state,x,y,z,pitch,yaw,roll` only restores where you are and where you look.
 
 ## Notes
 
