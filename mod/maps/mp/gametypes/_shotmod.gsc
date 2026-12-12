@@ -730,6 +730,7 @@ swap()
 	}
 	self.shotCharacter = self captureView();
 	self.shotStandIn = self cloneplayer(0);
+	self.shotStandIn giveStandInWeapon(self.shotCharacter["weapon"]);
 	self thread removeStandInOnDisconnect(self.shotStandIn);
 	if(isDefined(self.shotCamera))
 		camera = self.shotCamera;
@@ -738,6 +739,18 @@ swap()
 	self floatAt(camera["origin"], camera["angles"]);
 	logPrint("shot: " + self.name + " left a stand-in at " + self.shotCharacter["origin"] + ", stance " + self.shotCharacter["stance"] + "\n");
 	self iprintln("shot: swapped to the camera");
+}
+
+giveStandInWeapon(weapon)
+{
+	// The copy is the game's dead body, and the dead drop their weapon, so put the weapon's world
+	// model in its right hand, the way singleplayer arms its soldiers. It follows the hand's pose.
+	if(weapon == "none" || weapon == "")
+		return;
+	model = getWeaponModel(weapon);
+	if(!isDefined(model) || model == "")
+		return;
+	self attach(model, "tag_weapon_right");
 }
 
 cameraBehind(view)
