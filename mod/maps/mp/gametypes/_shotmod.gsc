@@ -14,6 +14,8 @@
 //   /openScriptMenu shot body            prints the current body and the choices; also head, helmet
 //   /openScriptMenu shot soldier:random  lets the game pick a soldier again
 //   /openScriptMenu shot soldier         prints the current body, head and helmet
+//   /openScriptMenu shot swap            leaves a stand-in where you are and makes you a camera;
+//                                        again puts you back in the stand-in's place and pose
 // The host can use these as /set shot head next and so on. The soldier you pick stays through
 // respawns until you change team, and saving a view records it.
 //
@@ -109,43 +111,63 @@ command(verb, arg)
 		self choosePart(verb, arg);
 	else if(verb == "soldier")
 		self chooseSoldier(arg);
+	else if(verb == "swap")
+		self swap();
 	else
 		self restoreView(verb);
 	self.shotBusy = undefined;
 }
 
-saveView(name)
+captureView()
 {
-	o = self.origin;
-	a = self getPlayerAngles();
-	team = "spectator";
+	// Where you are and how you stand, as restoreView puts it back.
+	view = [];
+	view["state"] = self.sessionstate;
+	view["team"] = "spectator";
 	if(isDefined(self.pers["team"]))
-		team = self.pers["team"];
-	class = "none";
+		view["team"] = self.pers["team"];
+	view["class"] = "none";
 	if(isDefined(self.pers["weapon"]))
-		class = self.pers["weapon"];
-	weapon = "none";
-	stance = "stand";
-	ads = 0;
+		view["class"] = self.pers["weapon"];
+	view["weapon"] = "none";
+	view["stance"] = "stand";
+	view["ads"] = false;
 	if(self.sessionstate == "playing")
 	{
-		weapon = self getCurrentWeapon();
-		stance = self currentStance();
-		if(self playerADS() > 0.5)
-			ads = 1;
+		view["weapon"] = self getCurrentWeapon();
+		view["stance"] = self currentStance();
+		view["ads"] = self playerADS() > 0.5;
 		character = self currentCharacter();
+		view["body"] = character["body"];
+		view["head"] = character["head"];
+		view["helmet"] = character["helmet"];
 	}
-	else
+	view["origin"] = self.origin;
+	view["angles"] = self getPlayerAngles();
+	return view;
+}
+
+saveView(name)
+{
+	view = self captureView();
+	o = view["origin"];
+	a = view["angles"];
+	ads = 0;
+	if(view["ads"])
+		ads = 1;
+	body = "none";
+	head = "none";
+	helmet = "none";
+	if(isDefined(view["body"]))
 	{
-		character = [];
-		character["body"] = "none";
-		character["head"] = "none";
-		character["helmet"] = "none";
+		body = view["body"];
+		head = view["head"];
+		helmet = view["helmet"];
 	}
 	hud = self queryHUD();
-	line = name + "," + getCvar("mapname") + "," + self.sessionstate + "," + team + "," + class + "," + weapon + "," + stance + "," + ads
+	line = name + "," + getCvar("mapname") + "," + view["state"] + "," + view["team"] + "," + view["class"] + "," + view["weapon"] + "," + view["stance"] + "," + ads
 		+ "," + o[0] + "," + o[1] + "," + o[2] + "," + a[0] + "," + a[1] + "," + a[2] + "," + hud
-		+ "," + character["body"] + "," + character["head"] + "," + character["helmet"];
+		+ "," + body + "," + head + "," + helmet;
 
 	// A new file starts with a header row
 	f = openfile("shotmod.cfg", "read");
@@ -237,25 +259,29 @@ restoreView(name)
 	if(isDefined(view["hud"]))
 		self setClientCvar("cg_draw2D", view["hud"]);
 
+	if(self applyView(view))
+		self iprintln("shot: " + name);
+}
+
+applyView(view)
+{
 	if(view["state"] != "playing")
 	{
 		self spectateAt(view["origin"], view["angles"]);
-		self iprintln("shot: " + name);
-		return;
+		return true;
 	}
 	if(!isDefined(view["team"]))
 	{
 		// An older line: just move there
 		self setOrigin(view["origin"]);
 		self setPlayerAngles(view["angles"]);
-		self iprintln("shot: " + name);
-		return;
+		return true;
 	}
 
 	if(!self joinAs(view["team"], view["class"]))
 	{
 		self iprintln("shot: couldn't spawn as " + view["team"] + " with " + view["class"]);
-		return;
+		return false;
 	}
 	if(isDefined(view["body"]))
 		self changeCharacter(view["body"], view["head"], view["helmet"]);
@@ -276,13 +302,19 @@ restoreView(name)
 	wait 0.05;
 	self closeMenu();
 	self closeInGameMenu();
-	logPrint("shot: restored " + name + " for " + self.name + ": stance " + self currentStance() + ", ads " + self playerADS() + "\n");
-	self iprintln("shot: " + name);
+	logPrint("shot: " + self.name + " placed: stance " + self currentStance() + ", ads " + self playerADS() + "\n");
+	return true;
 }
 
 joinAs(team, class)
 {
 	// The gametype's own menu handling switches team and class, the same as clicking through the menus.
+	if(isDefined(self.shotStandIn))
+	{
+		self leaveCamera();
+		if(self.sessionstate != "playing")
+			return false;  // the gametype won't spawn players now, like mid-round in Search & Destroy
+	}
 	if(self.sessionstate == "playing" && self.pers["team"] == team && isDefined(self.pers["weapon"]) && self.pers["weapon"] == class)
 		return true;
 	if(isDefined(self.pers["team"]) && self.pers["team"] != "spectator")
@@ -647,13 +679,19 @@ changeADS(want)
 
 spectateAt(origin, angles)
 {
-	// Switch to spectator through the gametype, then spawn where the view was. Every gametype defines
-	// its own spawnSpectator, so this script can't call theirs; this does what they do.
+	// Switch to spectator through the gametype, then spawn where the view was.
 	if(self.sessionstate != "spectator")
 	{
 		self notify("menuresponse", game["menu_team"], "spectator");
 		wait 0.1;
 	}
+	self floatAt(origin, angles);
+}
+
+floatAt(origin, angles)
+{
+	// Spawn as a spectator here, keeping the team. Every gametype defines its own spawnSpectator, so
+	// this script can't call theirs; this does what they do.
 	self notify("spawned");
 	self notify("end_respawn");
 	resettimeout();
@@ -663,6 +701,87 @@ spectateAt(origin, angles)
 	self.spectatorclient = -1;
 	self.archivetime = 0;
 	self spawn(origin, angles);
+}
+
+swap()
+{
+	// Toggles between playing your soldier and a spectator camera. Going to the camera leaves a
+	// stand-in: a copy of your soldier as they stand, the way the game leaves a body when a player
+	// dies. Coming back puts you where the stand-in was, posed the same, and remembers the camera.
+	if(isDefined(self.shotStandIn))
+	{
+		if(self.sessionstate == "spectator" && isDefined(self.pers["team"]) && self.pers["team"] == self.shotCharacter["team"])
+		{
+			self.shotCamera = self captureView();
+			if(self applyView(self.shotCharacter))
+				self iprintln("shot: swapped to your soldier");
+			return;
+		}
+		// Joined another team or respawned through the menus since: start over from here.
+		self removeStandIn();
+	}
+	if(self.sessionstate != "playing")
+	{
+		self iprintln("shot: spawn first, then swap to leave a stand-in and look at it");
+		return;
+	}
+	self.shotCharacter = self captureView();
+	self.shotStandIn = self cloneplayer(0);
+	self thread removeStandInOnDisconnect(self.shotStandIn);
+	if(isDefined(self.shotCamera))
+		camera = self.shotCamera;
+	else
+		camera = cameraBehind(self.shotCharacter);
+	self floatAt(camera["origin"], camera["angles"]);
+	logPrint("shot: " + self.name + " left a stand-in at " + self.shotCharacter["origin"] + ", stance " + self.shotCharacter["stance"] + "\n");
+	self iprintln("shot: swapped to the camera");
+}
+
+cameraBehind(view)
+{
+	// The first camera looks over the soldier's shoulder, a few steps back, short of any wall.
+	eye = view["origin"] + (0, 0, 60);
+	away = maps\mp\_utility::vectorScale(anglesToForward((0, view["angles"][1], 0)), -120);
+	trace = bulletTrace(eye, eye + away, false, undefined);
+	distance = 120 * trace["fraction"] - 16;
+	if(distance < 0)
+		distance = 0;
+	camera = [];
+	camera["origin"] = eye + maps\mp\_utility::vectorScale(away, distance / 120);
+	camera["angles"] = (15, view["angles"][1], 0);
+	return camera;
+}
+
+leaveCamera()
+{
+	// Back from the camera: the gametype spawns the player again, as it does after dying, with the
+	// team, class and soldier they kept while away.
+	self removeStandIn();
+	if(self.sessionstate == "playing" || !isDefined(self.pers["team"]) || !isDefined(self.pers["weapon"]))
+		return;
+	class = self.pers["weapon"];
+	self.pers["weapon"] = undefined;
+	self notify("menuresponse", game["menu_weapon_" + self.pers["team"]], class);
+	for(i = 0; i < 20 && self.sessionstate != "playing"; i++)
+		wait 0.05;
+	if(!isDefined(self.pers["weapon"]))
+		self.pers["weapon"] = class;
+}
+
+removeStandIn()
+{
+	self notify("shot_standin_removed");
+	if(isDefined(self.shotStandIn))
+		self.shotStandIn delete();
+	self.shotStandIn = undefined;
+}
+
+removeStandInOnDisconnect(standIn)
+{
+	self endon("shot_standin_removed");
+	self waittill("disconnect");
+	if(isDefined(standIn))
+		standIn delete();
 }
 
 split(s, separator)

@@ -100,7 +100,20 @@ The host can also type these as `/set shot head next` and so on.
 
 The choices are every body, head and helmet the game dresses your team in on this map, mixed however you like. A soldier can only wear models the map loaded, and this way the mod only offers those, including with mods that bring their own soldiers. The lists are sorted by name, so the numbers stay the same each time the map loads.
 
-Your soldier stays the same when you respawn, until you change team. Saving a view records it like the rest of your state. A view named `body`, `head`, `helmet` or `soldier` can't be restored, since those names run these commands.
+Your soldier stays the same when you respawn, until you change team. Saving a view records it like the rest of your state. A view named `body`, `head`, `helmet`, `soldier` or `swap` can't be restored, since those names run commands.
+
+## Looking at your soldier
+
+The game's camera is always the player: you either play your soldier and see through their eyes, or spectate. To look at your own soldier while staging a shot, swap:
+
+```
+/bind F6 "openScriptMenu shot swap"
+```
+
+- While playing, swap leaves a stand-in where you are: a copy of your soldier, posed as they stand, like the body the game leaves when a player dies. You become a spectator, floating a few steps behind the soldier the first time, and where you last left the camera after that.
+- As that camera, swap puts you back in the stand-in's place, with the same soldier, weapon, stance and aim, and the stand-in disappears. The camera's spot is remembered for the next swap.
+
+Restoring a spectator view moves the camera and keeps the stand-in. Restoring a playing view takes you out of the camera, the same as swapping back. Gametypes that don't let you spawn mid-round, like Search & Destroy, can't swap back to the soldier until the next round.
 
 ## The views file
 
