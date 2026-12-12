@@ -781,7 +781,6 @@ swap()
 	self.shotCharacter = self captureView();
 	self.shotStandIn = self cloneplayer(0);
 	self.shotStandIn.hatModel = self.hatModel;
-	self thread armStandIn(self.shotStandIn, self.shotCharacter["weapon"]);
 	self thread removeStandInOnDisconnect(self.shotStandIn);
 	if(isDefined(self.shotCamera))
 		camera = self.shotCamera;
@@ -790,39 +789,6 @@ swap()
 	self floatAt(camera["origin"], camera["angles"]);
 	logPrint("shot: " + self.name + " left a stand-in at " + self.shotCharacter["origin"] + ", stance " + self.shotCharacter["stance"] + "\n");
 	self iprintln("shot: swapped to the camera");
-}
-
-armStandIn(standIn, weapon)
-{
-	// The copy is the game's dead body, and the dead drop their weapon. Attaching the weapon to its
-	// hand doesn't show, so put the weapon's world model where the hand is, as a model of its own.
-	// A thread of its own, so a failure here can't hold up the swap.
-	if(weapon == "none" || weapon == "")
-		return;
-	model = getWeaponModel(weapon);
-	if(!isDefined(model) || model == "")
-	{
-		logPrint("shot: no world model for " + weapon + "\n");
-		return;
-	}
-	wait 0.05;  // let the copy take its pose
-	if(!isDefined(standIn) || !isDefined(self.shotStandIn) || self.shotStandIn != standIn)
-		return;
-	// Multiplayer scripts can find a tag but not how it's turned. The left hand holds the front of a
-	// rifle, so the gun points from the right hand to the left. A pistol is held in the right hand
-	// alone: point it where the player looked.
-	origin = standIn getTagOrigin("tag_weapon_right");
-	left = standIn getTagOrigin("tag_weapon_left");
-	apart = distance(origin, left);
-	angles = self.shotCharacter["angles"];
-	if(apart > 4 && apart < 40)
-		angles = vectorToAngles(left - origin);
-	logPrint("shot: stand-in holds " + model + " at " + origin + ", angles " + angles + ", hands " + apart + " apart; stand-in at "
-		+ standIn.origin + "\n");
-	gun = spawn("script_model", origin);
-	gun.angles = angles;
-	gun setModel(model);
-	standIn.shotWeapon = gun;
 }
 
 cameraBehind(view)
@@ -884,8 +850,6 @@ removeStandIn()
 
 deleteStandIn()
 {
-	if(isDefined(self.shotWeapon))
-		self.shotWeapon delete();
 	self delete();
 }
 
