@@ -7,7 +7,7 @@
 //   /set shot save NAME
 //   /set shot NAME
 //
-// While playing, any player can also change their soldier:
+// While playing, or as the camera after a swap, any player can also change their soldier:
 //   /openScriptMenu shot body:next       next body; also prev, a number, or part of a name
 //   /openScriptMenu shot head:next       the same for heads
 //   /openScriptMenu shot helmet:next     the same for helmets, including none
@@ -103,7 +103,8 @@ command(verb, arg)
 	}
 	self.shotBusy = true;
 	// The gametype's own menu script hears the same menu response. Let it finish first, or it misses
-	// the menu responses this script sends it, like choosing a team and class to restore a view.
+	// the menu responses this script sends it: the team and class to restore a view, or the class to
+	// come back from the camera.
 	waittillframeend;
 	if(verb == "save" && isDefined(arg))
 		self saveView(arg);
@@ -356,7 +357,7 @@ choosePart(part, choice)
 		return;
 	parts = self soldierParts();
 	choices = parts[part];
-	current = self currentCharacter();
+	current = self soldierLook();
 	at = -1;
 	for(i = 0; i < choices.size; i++)
 		if(choices[i] == current[part])
@@ -396,7 +397,7 @@ choosePart(part, choice)
 		}
 	}
 	current[part] = choices[at];
-	self changeCharacter(current["body"], current["head"], current["helmet"]);
+	self setSoldierLook(current["body"], current["head"], current["helmet"]);
 	self iprintln("shot: " + part + " " + (at + 1) + "/" + choices.size + " " + shortName(choices[at]));
 }
 
@@ -406,21 +407,64 @@ chooseSoldier(choice)
 		return;
 	if(isDefined(choice) && choice == "random")
 	{
-		self randomSoldier();
-		self.pers["savedmodel"] = maps\mp\_utility::saveModel();
+		look = self randomLook();
+		self setSoldierLook(look["body"], look["head"], look["helmet"]);
 	}
 	else if(isDefined(choice))
 	{
 		self iprintln("shot: soldier takes random, or nothing");
 		return;
 	}
-	current = self currentCharacter();
+	current = self soldierLook();
 	self iprintln("shot: " + shortName(current["body"]) + ", " + shortName(current["head"]) + ", " + shortName(current["helmet"]));
+}
+
+isCamera()
+{
+	// Swapped to the camera, with a stand-in waiting
+	return isDefined(self.shotStandIn) && self.sessionstate == "spectator";
+}
+
+soldierLook()
+{
+	// As the camera, the soldier to change is the stand-in, and the one you come back as.
+	if(!self isCamera())
+		return self currentCharacter();
+	look = [];
+	look["body"] = self.shotCharacter["body"];
+	look["head"] = self.shotCharacter["head"];
+	look["helmet"] = self.shotCharacter["helmet"];
+	return look;
+}
+
+setSoldierLook(body, head, helmet)
+{
+	if(!self isCamera())
+	{
+		self changeCharacter(body, head, helmet);
+		return;
+	}
+	self.shotCharacter["body"] = body;
+	self.shotCharacter["head"] = head;
+	self.shotCharacter["helmet"] = helmet;
+	self.shotStandIn dress(body, head, helmet);
+}
+
+randomLook()
+{
+	// The gametype picks a soldier for the player; note it, and put the player's own model back.
+	saved = maps\mp\_utility::saveModel();
+	savedHat = self.hatModel;
+	self randomSoldier();
+	look = self currentCharacter();
+	maps\mp\_utility::loadModel(saved);
+	self.hatModel = savedHat;
+	return look;
 }
 
 canChangeSoldier()
 {
-	if(self.sessionstate != "playing")
+	if(self.sessionstate != "playing" && !self isCamera())
 	{
 		self iprintln("shot: spawn first to change your soldier");
 		return false;
@@ -593,6 +637,14 @@ changeCharacter(body, head, helmet)
 	current = self currentCharacter();
 	if(current["body"] == body && current["head"] == head && current["helmet"] == helmet)
 		return;
+	self dress(body, head, helmet);
+	// The gametypes respawn players with this saved model until they change team.
+	self.pers["savedmodel"] = maps\mp\_utility::saveModel();
+}
+
+dress(body, head, helmet)
+{
+	// Works on the player and on the stand-in alike.
 	// Helmet first, so the head stays the first attachment while it's detached.
 	count = self getAttachSize();
 	if(count > 2)
@@ -608,8 +660,6 @@ changeCharacter(body, head, helmet)
 		self.hatModel = helmet;
 		self attach(helmet, "", true);
 	}
-	// The gametypes respawn players with this saved model until they change team.
-	self.pers["savedmodel"] = maps\mp\_utility::saveModel();
 }
 
 currentStance()
@@ -730,7 +780,8 @@ swap()
 	}
 	self.shotCharacter = self captureView();
 	self.shotStandIn = self cloneplayer(0);
-	self.shotStandIn giveStandInWeapon(self.shotCharacter["weapon"]);
+	self.shotStandIn.hatModel = self.hatModel;
+	self thread armStandIn(self.shotStandIn, self.shotCharacter["weapon"]);
 	self thread removeStandInOnDisconnect(self.shotStandIn);
 	if(isDefined(self.shotCamera))
 		camera = self.shotCamera;
@@ -741,16 +792,29 @@ swap()
 	self iprintln("shot: swapped to the camera");
 }
 
-giveStandInWeapon(weapon)
+armStandIn(standIn, weapon)
 {
-	// The copy is the game's dead body, and the dead drop their weapon, so put the weapon's world
-	// model in its right hand, the way singleplayer arms its soldiers. It follows the hand's pose.
+	// The copy is the game's dead body, and the dead drop their weapon. Attaching the weapon to its
+	// hand doesn't show, so put the weapon's world model where the hand is, as a model of its own.
+	// A thread of its own, so a failure here can't hold up the swap.
 	if(weapon == "none" || weapon == "")
 		return;
 	model = getWeaponModel(weapon);
 	if(!isDefined(model) || model == "")
+	{
+		logPrint("shot: no world model for " + weapon + "\n");
 		return;
-	self attach(model, "tag_weapon_right");
+	}
+	wait 0.05;  // let the copy take its pose
+	if(!isDefined(standIn) || !isDefined(self.shotStandIn) || self.shotStandIn != standIn)
+		return;
+	origin = standIn getTagOrigin("tag_weapon_right");
+	angles = standIn getTagAngles("tag_weapon_right");
+	logPrint("shot: stand-in holds " + model + " at " + origin + ", angles " + angles + "; stand-in at " + standIn.origin + "\n");
+	gun = spawn("script_model", origin);
+	gun.angles = angles;
+	gun setModel(model);
+	standIn.shotWeapon = gun;
 }
 
 cameraBehind(view)
@@ -806,8 +870,15 @@ removeStandIn()
 {
 	self notify("shot_standin_removed");
 	if(isDefined(self.shotStandIn))
-		self.shotStandIn delete();
+		self.shotStandIn deleteStandIn();
 	self.shotStandIn = undefined;
+}
+
+deleteStandIn()
+{
+	if(isDefined(self.shotWeapon))
+		self.shotWeapon delete();
+	self delete();
 }
 
 removeStandInOnDisconnect(standIn)
@@ -815,7 +886,7 @@ removeStandInOnDisconnect(standIn)
 	self endon("shot_standin_removed");
 	self waittill("disconnect");
 	if(isDefined(standIn))
-		standIn delete();
+		standIn deleteStandIn();
 }
 
 split(s, separator)
