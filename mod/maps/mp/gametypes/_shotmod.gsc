@@ -311,9 +311,10 @@ joinAs(team, class)
 	// The gametype's own menu handling switches team and class, the same as clicking through the menus.
 	if(isDefined(self.shotStandIn))
 	{
-		self leaveCamera();
-		if(self.sessionstate != "playing")
-			return false;  // the gametype won't spawn players now, like mid-round in Search & Destroy
+		if(self.sessionstate == "playing")
+			self removeStandIn();  // respawned some other way
+		else if(!self leaveCamera())
+			return false;
 	}
 	if(self.sessionstate == "playing" && self.pers["team"] == team && isDefined(self.pers["weapon"]) && self.pers["weapon"] == class)
 		return true;
@@ -715,6 +716,8 @@ swap()
 			self.shotCamera = self captureView();
 			if(self applyView(self.shotCharacter))
 				self iprintln("shot: swapped to your soldier");
+			else if(isDefined(self.shotStandIn))
+				self iprintln("shot: still the camera; swap again to retry");
 			return;
 		}
 		// Joined another team or respawned through the menus since: start over from here.
@@ -755,17 +758,35 @@ cameraBehind(view)
 leaveCamera()
 {
 	// Back from the camera: the gametype spawns the player again, as it does after dying, with the
-	// team, class and soldier they kept while away.
-	self removeStandIn();
-	if(self.sessionstate == "playing" || !isDefined(self.pers["team"]) || !isDefined(self.pers["weapon"]))
-		return;
-	class = self.pers["weapon"];
-	self.pers["weapon"] = undefined;
-	self notify("menuresponse", game["menu_weapon_" + self.pers["team"]], class);
-	for(i = 0; i < 20 && self.sessionstate != "playing"; i++)
-		wait 0.05;
+	// team, class and soldier they kept while away. The stand-in stays until that works, so a
+	// failed attempt can be tried again.
+	team = self.shotCharacter["team"];
+	class = self.shotCharacter["class"];
+	if(!isDefined(self.pers["team"]) || self.pers["team"] != team)
+	{
+		self removeStandIn();  // changed team through the menus: joining as usual will do
+		return true;
+	}
+	was = "undefined";
+	if(isDefined(self.pers["weapon"]))
+		was = self.pers["weapon"];
+	attempts = 0;
+	while(attempts < 3 && self.sessionstate != "playing")
+	{
+		attempts++;
+		self.pers["weapon"] = undefined;
+		self notify("menuresponse", game["menu_weapon_" + team], class);
+		for(i = 0; i < 10 && self.sessionstate != "playing"; i++)
+			wait 0.05;
+	}
 	if(!isDefined(self.pers["weapon"]))
 		self.pers["weapon"] = class;
+	logPrint("shot: " + self.name + " back from the camera as " + self.sessionstate + " after " + attempts + " tries: team "
+		+ self.pers["team"] + ", class " + class + " (was " + was + ")\n");
+	if(self.sessionstate != "playing")
+		return false;
+	self removeStandIn();
+	return true;
 }
 
 removeStandIn()
