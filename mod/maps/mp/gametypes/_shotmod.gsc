@@ -808,9 +808,17 @@ armStandIn(standIn, weapon)
 	wait 0.05;  // let the copy take its pose
 	if(!isDefined(standIn) || !isDefined(self.shotStandIn) || self.shotStandIn != standIn)
 		return;
+	// Multiplayer scripts can find a tag but not how it's turned. The left hand holds the front of a
+	// rifle, so the gun points from the right hand to the left. A pistol is held in the right hand
+	// alone: point it where the player looked.
 	origin = standIn getTagOrigin("tag_weapon_right");
-	angles = standIn getTagAngles("tag_weapon_right");
-	logPrint("shot: stand-in holds " + model + " at " + origin + ", angles " + angles + "; stand-in at " + standIn.origin + "\n");
+	left = standIn getTagOrigin("tag_weapon_left");
+	apart = distance(origin, left);
+	angles = self.shotCharacter["angles"];
+	if(apart > 4 && apart < 40)
+		angles = vectorToAngles(left - origin);
+	logPrint("shot: stand-in holds " + model + " at " + origin + ", angles " + angles + ", hands " + apart + " apart; stand-in at "
+		+ standIn.origin + "\n");
 	gun = spawn("script_model", origin);
 	gun.angles = angles;
 	gun setModel(model);
