@@ -7,15 +7,26 @@
 //   /set shot save NAME
 //   /set shot NAME
 //
+// While playing, any player can also change their soldier:
+//   /openScriptMenu shot body:next       next body; also prev, a number, or part of a name
+//   /openScriptMenu shot head:next       the same for heads
+//   /openScriptMenu shot helmet:next     the same for helmets, including none
+//   /openScriptMenu shot body            prints the current body and the choices; also head, helmet
+//   /openScriptMenu shot soldier:random  lets the game pick a soldier again
+//   /openScriptMenu shot soldier         prints the current body, head and helmet
+// The host can use these as /set shot head next and so on. The soldier you pick stays through
+// respawns until you change team, and saving a view records it.
+//
 // A view holds where you are and where you look, whether you're a spectator or playing, and
 // whether the HUD is drawn (cg_draw2D). If playing, it also holds your team, class, held weapon,
-// stance and whether you aim down the sights. Restoring changes only what differs, so the same shot
-// can be restaged quickly. Several players can each restore their own view to stage a shot together.
+// stance, whether you aim down the sights, and your character's body, head and helmet. Restoring
+// changes only what differs, so the same shot can be restaged quickly. Several players can each
+// restore their own view to stage a shot together.
 //
 // Views live in scriptdata/shotmod.cfg, one per line:
-//   name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud
-// Lines without hud leave the HUD alone, and lines with just name,map,state,x,y,z,pitch,yaw,roll
-// only restore where you are and where you look.
+//   name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud,body,head,helmet
+// Lines without hud leave the HUD alone, lines without body,head,helmet keep the character, and
+// lines with just name,map,state,x,y,z,pitch,yaw,roll only restore where you are and where you look.
 // It's a CSV file named .cfg: with sv_pure 1, the game only reads loose .cfg and .menu files.
 // Saving appends a line; restoring uses the last line with that name.
 
@@ -52,8 +63,8 @@ onMenuResponse()
 		args = split(response, ":");
 		if(args.size > 1 && args[0] == "hud")
 			self.shotHud = args[1];  // shot_query's answer
-		else if(args.size > 1 && args[0] == "save")
-			self thread command("save", args[1]);
+		else if(args.size > 1)
+			self thread command(args[0], args[1]);
 		else if(args.size)
 			self thread command(args[0], undefined);
 	}
@@ -74,23 +85,30 @@ hostCommands()
 		if(!players.size)
 			continue;
 		args = split(cmd, " ");
-		if(args.size > 1 && args[0] == "save")
-			players[0] thread command("save", args[1]);
+		if(args.size > 1)
+			players[0] thread command(args[0], args[1]);
 		else if(args.size)
 			players[0] thread command(args[0], undefined);
 	}
 }
 
-command(verb, name)
+command(verb, arg)
 {
 	if(isDefined(self.shotBusy))
 	{
-		self iprintln("shot: still restoring");
+		self iprintln("shot: busy, try again in a moment");
 		return;
 	}
 	self.shotBusy = true;
-	if(verb == "save")
-		self saveView(name);
+	// The gametype's own menu script hears the same menu response. Let it finish first, or it misses
+	// the menu responses this script sends it, like choosing a team and class to restore a view.
+	waittillframeend;
+	if(verb == "save" && isDefined(arg))
+		self saveView(arg);
+	else if(verb == "body" || verb == "head" || verb == "helmet")
+		self choosePart(verb, arg);
+	else if(verb == "soldier")
+		self chooseSoldier(arg);
 	else
 		self restoreView(verb);
 	self.shotBusy = undefined;
@@ -115,10 +133,19 @@ saveView(name)
 		stance = self currentStance();
 		if(self playerADS() > 0.5)
 			ads = 1;
+		character = self currentCharacter();
+	}
+	else
+	{
+		character = [];
+		character["body"] = "none";
+		character["head"] = "none";
+		character["helmet"] = "none";
 	}
 	hud = self queryHUD();
 	line = name + "," + getCvar("mapname") + "," + self.sessionstate + "," + team + "," + class + "," + weapon + "," + stance + "," + ads
-		+ "," + o[0] + "," + o[1] + "," + o[2] + "," + a[0] + "," + a[1] + "," + a[2] + "," + hud;
+		+ "," + o[0] + "," + o[1] + "," + o[2] + "," + a[0] + "," + a[1] + "," + a[2] + "," + hud
+		+ "," + character["body"] + "," + character["head"] + "," + character["helmet"];
 
 	// A new file starts with a header row
 	f = openfile("shotmod.cfg", "read");
@@ -126,7 +153,7 @@ saveView(name)
 	{
 		f = openfile("shotmod.cfg", "write");
 		if(f != -1)
-			fprintln(f, "name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud");
+			fprintln(f, "name,map,state,team,class,weapon,stance,ads,x,y,z,pitch,yaw,roll,hud,body,head,helmet");
 	}
 	else
 	{
@@ -176,6 +203,12 @@ readView(name)
 				if(hud == "0" || hud == "1")
 					view["hud"] = hud;
 			}
+			if(count >= 18 && fgetarg(f, 15) != "none" && fgetarg(f, 15) != "")
+			{
+				view["body"] = fgetarg(f, 15);
+				view["head"] = fgetarg(f, 16);
+				view["helmet"] = fgetarg(f, 17);
+			}
 		}
 		else
 			first = 3;
@@ -224,6 +257,8 @@ restoreView(name)
 		self iprintln("shot: couldn't spawn as " + view["team"] + " with " + view["class"]);
 		return;
 	}
+	if(isDefined(view["body"]))
+		self changeCharacter(view["body"], view["head"], view["helmet"]);
 	self setOrigin(view["origin"]);
 	self setPlayerAngles(view["angles"]);
 
@@ -262,6 +297,286 @@ joinAs(team, class)
 		wait 0.05;
 	logPrint("shot: " + self.name + " joined " + self.pers["team"] + " as " + self.sessionstate + "\n");
 	return self.sessionstate == "playing";
+}
+
+currentCharacter()
+{
+	// The gametypes build a soldier from a body model, then attach a head and usually a helmet. The
+	// helmet's name is kept in hatModel, which tells a lone helmet from a lone head.
+	character = [];
+	character["body"] = self.model;
+	character["head"] = "none";
+	character["helmet"] = "none";
+	size = self getAttachSize();
+	if(size == 1 && isDefined(self.hatModel) && self getAttachModelName(0) == self.hatModel)
+		character["helmet"] = self.hatModel;
+	else if(size > 0)
+		character["head"] = self getAttachModelName(0);
+	if(size > 1)
+		character["helmet"] = self getAttachModelName(1);
+	return character;
+}
+
+choosePart(part, choice)
+{
+	if(!self canChangeSoldier())
+		return;
+	parts = self soldierParts();
+	choices = parts[part];
+	current = self currentCharacter();
+	at = -1;
+	for(i = 0; i < choices.size; i++)
+		if(choices[i] == current[part])
+			at = i;
+
+	if(!isDefined(choice))
+	{
+		self iprintln("shot: " + part + " " + (at + 1) + "/" + choices.size + " " + shortName(current[part]));
+		for(i = 0; i < choices.size; i++)
+			self iprintln("  " + (i + 1) + " " + shortName(choices[i]));
+		return;
+	}
+	if(choice == "next")
+		at = (at + 1) % choices.size;
+	else if(choice == "prev")
+	{
+		at--;
+		if(at < 0)
+			at = choices.size - 1;
+	}
+	else if(isDigits(choice))
+	{
+		at = int(number(choice)) - 1;
+		if(at < 0 || at >= choices.size)
+		{
+			self iprintln("shot: no " + part + " " + choice + ", there are " + choices.size);
+			return;
+		}
+	}
+	else
+	{
+		at = findPart(choices, choice);
+		if(at < 0)
+		{
+			self iprintln("shot: no " + part + " matches " + choice);
+			return;
+		}
+	}
+	current[part] = choices[at];
+	self changeCharacter(current["body"], current["head"], current["helmet"]);
+	self iprintln("shot: " + part + " " + (at + 1) + "/" + choices.size + " " + shortName(choices[at]));
+}
+
+chooseSoldier(choice)
+{
+	if(!self canChangeSoldier())
+		return;
+	if(isDefined(choice) && choice == "random")
+	{
+		self randomSoldier();
+		self.pers["savedmodel"] = maps\mp\_utility::saveModel();
+	}
+	else if(isDefined(choice))
+	{
+		self iprintln("shot: soldier takes random, or nothing");
+		return;
+	}
+	current = self currentCharacter();
+	self iprintln("shot: " + shortName(current["body"]) + ", " + shortName(current["head"]) + ", " + shortName(current["helmet"]));
+}
+
+canChangeSoldier()
+{
+	if(self.sessionstate != "playing")
+	{
+		self iprintln("shot: spawn first to change your soldier");
+		return false;
+	}
+	if(!isDefined(game[self.pers["team"] + "_model"]))
+	{
+		self iprintln("shot: this gametype doesn't say how to dress " + self.pers["team"]);
+		return false;
+	}
+	return true;
+}
+
+soldierParts()
+{
+	// Only models the map precached can be worn, and scripts can't ask which those are. So ask the
+	// gametype: it dresses the player as a random soldier of their team many times over, and every
+	// part it uses is safe to mix. All of it happens within one frame, and the player's own soldier
+	// is put back before the frame ends, so nobody sees it.
+	team = self.pers["team"];
+	if(isDefined(level.shotParts) && isDefined(level.shotParts[team]))
+		return level.shotParts[team];
+
+	saved = maps\mp\_utility::saveModel();
+	savedHat = self.hatModel;
+	parts = [];
+	parts["body"] = [];
+	parts["head"] = [];
+	parts["helmet"] = [];
+	parts["helmet"][0] = "none";  // taking the helmet off is always possible
+	for(i = 0; i < 200; i++)
+	{
+		self randomSoldier();
+		character = self currentCharacter();
+		parts["body"] = addPart(parts["body"], character["body"]);
+		parts["head"] = addPart(parts["head"], character["head"]);
+		parts["helmet"] = addPart(parts["helmet"], character["helmet"]);
+	}
+	maps\mp\_utility::loadModel(saved);
+	self.hatModel = savedHat;
+
+	parts["body"] = sortParts(parts["body"]);
+	parts["head"] = sortParts(parts["head"]);
+	parts["helmet"] = sortParts(parts["helmet"]);
+	if(!isDefined(level.shotParts))
+		level.shotParts = [];
+	level.shotParts[team] = parts;
+	logPrint("shot: " + team + " has " + parts["body"].size + " bodies, " + parts["head"].size + " heads, "
+		+ parts["helmet"].size + " helmets\n");
+	return parts;
+}
+
+randomSoldier()
+{
+	// What the gametypes do to dress a player for their team, without saving it for respawns.
+	self detachAll();
+	self.hatModel = undefined;
+	dress = game[self.pers["team"] + "_model"];
+	self [[dress]]();
+}
+
+addPart(list, model)
+{
+	for(i = 0; i < list.size; i++)
+		if(list[i] == model)
+			return list;
+	list[list.size] = model;
+	return list;
+}
+
+sortParts(list)
+{
+	// Sorted by name, so a part keeps its number from one map load to the next. none comes first.
+	for(i = 1; i < list.size; i++)
+	{
+		item = list[i];
+		j = i;
+		while(j > 0)
+		{
+			if(!sortsBefore(item, list[j - 1]))
+				break;
+			list[j] = list[j - 1];
+			j--;
+		}
+		list[j] = item;
+	}
+	return list;
+}
+
+sortsBefore(a, b)
+{
+	if(a == "none")
+		return b != "none";
+	if(b == "none")
+		return false;
+	for(i = 0; i < a.size && i < b.size; i++)
+	{
+		if(a[i] == b[i])
+			continue;
+		return charRank(a[i]) < charRank(b[i]);
+	}
+	return a.size < b.size;
+}
+
+charRank(c)
+{
+	// Scripts can't compare strings or read character codes, so rank characters by their place here.
+	order = "/_-.0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+	for(i = 0; i < order.size; i++)
+		if(order[i] == c)
+			return i;
+	return order.size;
+}
+
+findPart(list, text)
+{
+	// An exact name first, then the first name that contains the text.
+	for(i = 0; i < list.size; i++)
+		if(list[i] == text || shortName(list[i]) == text)
+			return i;
+	for(i = 0; i < list.size; i++)
+		if(contains(list[i], text))
+			return i;
+	return -1;
+}
+
+contains(s, text)
+{
+	for(i = 0; i + text.size <= s.size; i++)
+	{
+		match = true;
+		for(j = 0; j < text.size && match; j++)
+			if(s[i + j] != text[j])
+				match = false;
+		if(match)
+			return true;
+	}
+	return false;
+}
+
+shortName(model)
+{
+	// xmodel/head_british_boon is shown as head_british_boon
+	prefix = "xmodel/";
+	if(model.size <= prefix.size)
+		return model;
+	for(i = 0; i < prefix.size; i++)
+		if(model[i] != prefix[i])
+			return model;
+	out = "";
+	for(i = prefix.size; i < model.size; i++)
+		out += model[i];
+	return out;
+}
+
+isDigits(s)
+{
+	if(!s.size)
+		return false;
+	for(i = 0; i < s.size; i++)
+		if(!contains("0123456789", s[i]))
+			return false;
+	return true;
+}
+
+changeCharacter(body, head, helmet)
+{
+	// The models must be precached, which the map's own soldier types do for every variant of the team
+	// it plays as. Views only restore on their own map, in their own team, so this holds unless the
+	// game's or mod's soldier types changed since saving.
+	current = self currentCharacter();
+	if(current["body"] == body && current["head"] == head && current["helmet"] == helmet)
+		return;
+	// Helmet first, so the head stays the first attachment while it's detached.
+	count = self getAttachSize();
+	if(count > 2)
+		count = 2;
+	for(i = count - 1; i >= 0; i--)
+		self detach(self getAttachModelName(i), self getAttachTagName(i));
+	self setModel(body);
+	if(head != "none")
+		self attach(head, "", true);
+	self.hatModel = undefined;
+	if(helmet != "none")
+	{
+		self.hatModel = helmet;
+		self attach(helmet, "", true);
+	}
+	// The gametypes respawn players with this saved model until they change team.
+	self.pers["savedmodel"] = maps\mp\_utility::saveModel();
 }
 
 currentStance()
