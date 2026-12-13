@@ -96,10 +96,13 @@ command(verb, arg)
 {
 	if(isDefined(self.shotBusy))
 	{
-		self iprintln("shot: still restoring");
+		self iprintln("shot: busy, try again in a moment");
 		return;
 	}
 	self.shotBusy = true;
+	// The gametype's own menu script hears the same menu response. Let it finish first, or it misses
+	// the menu responses this script sends it, like choosing a team and class to restore a view.
+	waittillframeend;
 	if(verb == "save" && isDefined(arg))
 		self saveView(arg);
 	else if(verb == "body" || verb == "head" || verb == "helmet")
