@@ -55,6 +55,8 @@ CoD2MP_s.exe +set cg_draw2D 0 +set g_gametype dm +devmap mp_toujane
 
 `devmap` loads the map with cheats on. The HUD setting (`cg_draw2D`) is cheat-protected, and `map` resets it as the map loads. [`examples/SCREENSHOTS.bat`](examples/SCREENSHOTS.bat) does this, and binds F11 to toggle the HUD.
 
+Spectating flies fast for fine positioning. [`examples/spectate_speed.cfg`](examples/spectate_speed.cfg) binds F7 to step the spectator speed through 1, 0.1 and 0.01 (`player_spectateSpeedScale`). Copy it to the game's `main` folder, or your mod folder: `SCREENSHOTS.bat` loads it, or load it yourself with `/exec spectate_speed.cfg`. The speed is a server setting, so only the host can change it, and only in a `devmap` game. Edit the file to change the speeds.
+
 In the console:
 
 - `/openScriptMenu shot save:NAME` saves your view as NAME.
